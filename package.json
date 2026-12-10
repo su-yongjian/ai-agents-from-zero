@@ -5,13 +5,20 @@
   "author": "amisu <dili@outlook.com>",
   "private": true,
   "scripts": {
+    "format": "prettier --write package.json \"scripts/**/*.{js,cjs,mjs}\"",
+    "format:check": "prettier --check package.json \"scripts/**/*.{js,cjs,mjs}\"",
+    "giscus:sync": "node scripts/sync-giscus-discussions.cjs",
     "prepare": "husky",
-    "serve": "docsify serve . --open"
+    "serve": "node scripts/serve-docs.cjs",
+    "test:giscus": "node scripts/giscus-plugin.test.cjs",
+    "format:md": "prettier --write \"**/*.md\"",
+    "format:md:check": "prettier --check \"**/*.md\""
   },
   "devDependencies": {
-    "docsify-cli": "^4.4.3",
     "@commitlint/cli": "^20.4.0",
     "@commitlint/config-conventional": "^20.4.0",
-    "husky": "^9.1.7"
+    "docsify-cli": "^4.4.3",
+    "husky": "^9.1.7",
+    "prettier": "^3.9.10"
   }
 }

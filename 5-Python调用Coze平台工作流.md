@@ -1,70 +1,85 @@
 # 5 - Python 调用 Coze 平台工作流
 
-本章偏**实操部署**：学会用 API 和 Python 调用你在 Coze 上已搭建好的工作流，把「扣子里的工作流」变成「代码里可调用的服务」。整体流程与 [第 4 章 - Python 调用 Dify 工作流](4-Python调用Dify平台工作流.md) 类似，只是平台接口和 SDK 不同。
+本章偏**平台调用实战**：学会用 API 和 Python 调用你在 Coze 上已搭建好的工作流，把“扣子里的工作流”接进本地代码和业务系统。
 
 ---
 
 **本章课程目标：**
 
-- 知道调用前需在 Coze 中**发布 API**，并在「API 调试」里拿到 **workflow_id**、**app_id** 和 **API Key（token）**。
-- 理解请求方式：POST、URL（如 `api.coze.cn/v1/workflow/stream_run`）、请求头与请求体（**parameters** 对应工作流输入变量）；能看懂调试结果中的 PING（心跳）、Message（携带 content）、Done（结束）含义。
-- 能用 **cozepy** 官方 SDK 在本地跑通流式调用：安装 `cozepy`、配置 token 与 `COZE_CN_BASE_URL`、在 `stream()` 中传入 **parameters**，并会处理 MESSAGE / ERROR / INTERRUPT 等事件。
+- 知道调用前需在 Coze 中**发布 API**，并在 API 调试页面拿到 `workflow_id`、`app_id` 和 API Key。
+- 理解 Coze 工作流调用里最关键的请求字段：`workflow_id`、`app_id`、`parameters`。
+- 能看懂 Coze 流式返回里的常见事件：`PING`、`Message`、`Done`。
+- 能用 **cozepy** 官方 SDK 在本地跑通一次最小调用，并知道真实项目里为什么要用环境变量而不是把密钥写死在代码里。
 
-**前置知识建议：** 需先在 Coze 上有一个**已搭建并发布**的工作流（见 [第 3 章 - 基于 Coze&Dify 平台的智能体开发](3-基于Coze&Dify平台的智能体开发.md)）；具备 Python 基础（会写简单脚本、会用 `pip install`）即可。若已学过第 4 章 Dify 调用，对比着看会更快。
-
-**入门阅读提示：** 按文档顺序做即可：发布 API → 进入调试拿到 workflow_id、app_id、API Key → 在调试里用 curl 或界面跑通 → 安装 cozepy、拷贝示例代码并补全 **parameters** 后本地运行。国内使用需选 **api.coze.cn**（示例中已用 `COZE_CN_BASE_URL`）。
+**学习建议：** 这章和第 4 章最适合对照着看。你会发现两个平台虽然界面、SDK 和字段命名不同，但背后的主线是一样的：**平台发布 -> 鉴权 -> 传业务参数 -> 收事件流 -> 去平台日志核对结果**。
 
 ---
 
-## 1. 发布 API
+## 1、调用前必须先发布 API
 
-Coze 的 API 功能需要通过应用发布功能启用。
+Coze 的 API 能力需要通过应用发布功能启用。
 
-![](images/5/5-1-1.png)
+![Coze 工作流发布 API 入口的界面示意图](images/5/5-1-1-1.png)
 
-## 2. 调试
+这一步的意义和 Dify 很像：只有发布后的工作流，才适合作为外部系统依赖的稳定入口。
 
-### 2.1 入口
+---
+
+## 2、先在平台里把关键信息拿全
+
+### 2.1 API 调试入口
 
 发布成功后，在工作流画布页面可以看到 API 调试入口。
 
-![](images/5/5-2-1-1.png)
+![Coze 工作流画布中的 API 调试入口界面](images/5/5-2-1-1.png)
 
-### 2.2 查看工作流 ID 和应用 ID
+### 2.2 查看 workflow_id 和 app_id
 
-通过上述入口进入 API playground，选择右侧的 Shell 请求方式。
+通过 API playground，选择右侧的 Shell 请求方式。
 
-界面中会显示**工作流 ID**（字段名 workflow_id）和**应用 ID**（字段名 app_id）的取值。
+界面中会显示：
 
-![](images/5/5-2-2-1.png)
+- **工作流 ID**：`workflow_id`
+- **应用 ID**：`app_id`
 
-### 2.3 授权 API Key
+![Coze API Playground 中查看 workflow_id 和 app_id 的界面](images/5/5-2-2-1.png)
 
-左侧窗口向下滑动，可以看到 token（即 API Key），点击「授权」按钮。
+可以这样理解：
 
-![](images/5/5-2-3-1.png)
+- `workflow_id`：这次到底执行哪一个工作流
+- `app_id`：这个工作流属于哪个应用上下文
 
-点击「授权」后，将自动生成并填充 API Key。
+### 2.3 生成并授权 API Key
 
-![](images/5/5-2-3-2.png)
+左侧窗口向下滑动，可以看到 token（即 API Key），点击“授权”按钮。
+
+![Coze API Playground 中生成并授权 API Key 的界面](images/5/5-2-3-1.png)
+
+点击后会自动生成并填充 API Key。
+
+![Coze API Playground 中自动填充 API Key 后的界面](images/5/5-2-3-2.png)
 
 右侧的 Shell 命令窗口会同步更新。
 
 ### 2.4 添加参数
 
-请求体中的 **parameters** 对象用于向工作流传递参数。
+请求体中的 `parameters` 对象用于向工作流传递参数，该对象的每个属性都对应工作流中的一个输入变量。
 
-该对象的每个属性对应于工作流的一个输入变量。
+![Coze API Playground 中配置 parameters 入参的界面](images/5/5-2-4-1.png)
 
-![](images/5/5-2-4-1.png)
+这也是 Coze 调用里最容易出错的地方。因为它不是“差不多就行”，而是**字段名、类型、结构都必须对齐平台里的定义**。
 
 ### 2.5 运行
 
-可以直接点击 Shell 命令窗口右上角的「运行」按钮。
+可以直接点击 Shell 命令窗口右上角的“运行”按钮。
 
-![](images/5/5-2-5-1.png)
+![Coze API Playground 中运行工作流请求的界面](images/5/5-2-5-1.png)
 
-### 2.6 完整命令
+---
+
+## 3、看懂最小调用请求
+
+平台里看到的 curl 命令大致如下：
 
 ```sh
 curl -X POST 'https://api.coze.cn/v1/workflow/stream_run' \
@@ -74,44 +89,66 @@ curl -X POST 'https://api.coze.cn/v1/workflow/stream_run' \
   "workflow_id": "{workflow_id}",
   "app_id": "{app_id}",
   "parameters": {
-    "link": "https://www.bilibili.com/video/BV1H48CzUEhj/?spm_id_from=333.337.search-card.all.click&vd_source=88c7b17e5559e5e21cf45e7e873d1459" #希望复刻的视频链接
+    "link": "https://example.com/video"
   }
 }'
 ```
 
-> **说明**：上述 `link` 为示例参数（希望复刻的视频链接），请按实际工作流输入替换。JSON 标准不支持 `#` 注释，请求体中请勿写入注释。
+这里最关键的字段只有三个：
 
-### 2.7 运行结果
+- `workflow_id`：执行哪个工作流
+- `app_id`：归属哪个应用
+- `parameters`：传给工作流的实际业务参数
 
-![](images/5/5-2-7-1.png)
+> **注意：** JSON 标准不支持注释，所以请求体里不要写 `# 说明文字` 这种内容。
 
-右下角可以看到运行结果。
+---
 
-- **200**：HTTP 状态码，表示请求成功、通信正常。
-- **PING**：心跳响应，用于维持连接。
-- **Message**：携带数据的响应类型。
+## 4、怎么看流式结果
 
-![](images/5/5-2-7-2.png)
+### 4.1 运行结果界面
 
-此处的 **content** 字段即为工作流在该步骤的输出内容。
+![Coze 工作流流式运行结果界面的整体示意图](images/5/5-4-1-1.png)
 
-**Done** 为最后一个响应，表示工作流执行完毕，通常出现在所有 Message 之后。
+### 4.2 Message
 
-![](images/5/5-2-7-3.png)
+![Coze 流式返回中 Message 事件内容的界面示意图](images/5/5-4-2-1.png)
 
-> **可这样记：** 流式返回时，**PING** 是保活心跳，**Message** 才是真正带 `content` 的数据，**Done** 表示流结束。写代码时一般只关心 Message 和 Done（或错误类型），心跳可忽略。
+`Message` 才是携带真正业务内容的事件类型，此处的 `content` 就是工作流某一步的输出。
 
-## 3. 通过 Python 代码调用工作流
+### 4.3 Done
 
-### 3.1 官方提供的 Python 示例代码
+![Coze 流式返回中 Done 结束事件的界面示意图](images/5/5-4-3-1.png)
 
-Coze 平台提供了用于调用工作流 API 的 Python 示例代码。
+`Done` 表示流式响应结束，通常出现在所有 `Message` 之后。
 
-![](images/5/5-3-1-1.png)
+### 4.4 你真正需要记住的三类信号
 
-### 3.2 示例源码
+- **PING**：心跳包，只负责保活连接，通常可忽略。
+- **Message**：真正携带内容的事件。
+- **Done**：整次流式输出结束。
 
-```python
+> **可这样记：** 写代码时，重点关注 `Message` 和结束信号；`PING` 不是业务结果，只是说明连接还活着。
+
+---
+
+## 5、用 Python 调用 Coze 工作流
+
+### 5.1 官方 Python SDK 入口
+
+Coze 提供了官方 Python SDK：`cozepy`。
+
+![Coze 官方 Python SDK cozepy 的文档或仓库界面示意图](images/5/5-5-1-1.png)
+
+### 5.2 安装依赖
+
+```sh
+pip install cozepy
+```
+
+### 5.3 示例源码
+
+````python
 """
 This example describes how to use the workflow interface to stream chat.
 """
@@ -160,23 +197,16 @@ handle_workflow_iterator(
         workflow_id=workflow_id
     )
 )
-```
 
-将源码粘贴到 PyCharm。
+### 5.4 在本地 PyCharm 中运行
 
-### 3.3 在本地 PyCharm 中运行前，需要先安装 cozepy：
+当你直接拷贝平台生成代码时，如果工作流定义了输入变量，但 `stream()` 调用里没有传 `parameters`，就会报错。
 
-```sh
-pip install cozepy
-```
+![在 PyCharm 中运行 Coze 工作流代码时报缺少 parameters 的界面示意图](images/5/5-5-4-1.png)
 
-代码粘贴并运行后，若缺少参数会报错：
+平台里的提示也已经很清楚：
 
-![](images/5/5-3-3-1.png)
-
-需要补充代码：
-
-![](images/5/5-3-3-2.png)
+![Coze 平台提示需要传入 parameters 参数的界面示意图](images/5/5-5-4-2.png)
 
 **处理方式**：在从 Coze 平台拷贝的代码基础上，为 `stream()` 调用增加 **parameters** 参数：
 
@@ -189,9 +219,9 @@ handle_workflow_iterator(
         }
     )
 )
-```
+````
 
-### 3.4 最终代码
+### 5.4 最终代码
 
 ```python
 """
@@ -247,12 +277,45 @@ handle_workflow_iterator(
 )
 ```
 
-### 3.5 运行
+### 5.5 运行结果
 
-运行结果如下：
+![Python 调用 Coze 工作流后的运行结果界面示意图](images/5/5-5-5-1.png)
 
-![](images/5/5-3-5-1.png)
+## 6、除了 SDK，还可以在平台侧运行
 
-## 4. 通过平台运行
+如果你只是想先确认工作流本身能正常输出，也可以直接在平台里测试。
 
-![](images/5/5-4-1.png)
+![在 Coze 平台侧直接测试工作流输出的界面示意图](images/5/5-6-1-1.png)
+
+真实项目中，推荐的顺序通常是：
+
+1. 先在平台确认工作流逻辑跑通
+2. 再用 API playground 验证请求结构
+3. 最后再接入 Python 代码
+
+这样最容易把问题分层定位，而不是平台和代码一起调，最后什么都分不清。
+
+---
+
+**章节思考题：**
+
+1. 调用 Coze 工作流前，你会如何确认“平台侧已经准备好”？
+
+   **参考思路：** 先确认工作流发布状态、Token 或鉴权方式、`workflow_id`、必要的 `app_id` / `bot_id`、输入参数和平台侧测试结果。平台侧没跑通时，Python 代码再完整也只会放大问题。
+
+2. Coze 和 Dify 的接口字段不同，但调用主线为什么很像？
+
+   **参考思路：** 两者本质都是把平台工作流暴露成 API：发布、鉴权、传业务参数、接收运行结果、回日志核对。字段名会变，排查顺序和工程关注点差不多。
+
+3. 如果 Python 代码没有拿到预期输出，你会如何分层排查？
+
+   **参考思路：** 先在平台调试工作流，再用 API playground 或最小请求确认接口，最后看 Python 解析逻辑。这样能分清是平台配置、接口参数、鉴权，还是代码处理的问题。
+
+**本章小结：**
+
+- **调用前提**：Coze 工作流要先发布 API，并确认 `workflow_id`、`app_id` 和 API Key 都已拿到。
+- **调用核心**：`cozepy` 帮你封装了请求与事件流，但真正最关键的仍然是 `parameters` 是否和工作流输入变量一一对齐。
+- **事件流不要只看正文**：Coze 的流式执行除了正常输出，还可能出现 ERROR、INTERRUPT 等事件。学这章时，重点不是“能打印出一段文本”，而是能正确理解一次工作流执行到底是成功完成、等待干预，还是中途失败。
+- **调试主线**：和第 4 章一样，平台调试和代码调用要相互印证；一旦结果异常，优先看参数映射、事件流、平台侧调试输出和本地日志是否能互相对上。
+
+**建议下一步：** 如果你想继续走 Coze 本地化和私有化路线，可以看 [第 6 章 Coze 与 Dify 的 Windows 平台部署](6-Coze与Dify的Windows平台部署.md)；如果你想从平台调用进一步过渡到代码框架主线，也可以回到 [第 9 章 LangChain 概述与架构](9-LangChain概述与架构.md) 开始进入 LangChain 学习。

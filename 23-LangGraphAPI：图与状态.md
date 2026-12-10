@@ -9,9 +9,9 @@
 - 掌握 **TypedDict / Pydantic / dataclass** 这些 State Schema 写法、**state_schema / input_schema / output_schema** 的边界，以及 **默认覆盖、`add_messages`、`operator.add`、`operator.mul`、自定义 Reducer** 这些常见状态合并方式。
 - 能运行并理解本章全部案例，为后续 [第 24 章 LangGraph API：节点、边与进阶](24-LangGraphAPI：节点、边与进阶.md) 打基础。
 
-**前置知识建议：** 建议先学习 [第 22 章 LangGraph 概述与快速入门](22-LangGraph概述与快速入门.md)，至少已经跑通过 `LangGraphHello.py`、`LangGraphBiz.py`、`LangGraphLLM.py` 这 3 个入门案例，并且知道 **State、Nodes、Edges、Graph** 这四个词分别是什么意思。
+**学习建议：** 这章的重点不是“怎么画图”，而是状态怎么被安全地改。看每个例子时都问三句话：节点读了 State 里的什么，返回了哪些局部更新，Reducer 最后怎么合并。只要这条线顺了，`add_messages`、`operator.add`、自定义 Reducer 就不再是一堆孤立写法。
 
-**学习建议：** 本章建议按 **“Graph 是什么 → 怎么构建一张完整图 → State 为什么是核心 → State Schema 怎么定义 → 输入/输出 Schema 怎么收口 → Reducer 怎么决定状态合并”** 的顺序学习。不要一上来死记所有 Reducer 名字，先把“**节点只返回局部更新，State 负责承载数据，Reducer 负责决定这些更新怎么合并回状态**”这件事想清楚，后面的 `add_messages`、`operator.add`、自定义 Reducer 才会真正串起来。
+**官方文档与资源**：详见 [工具导航与参考资料索引 - LangGraph](工具导航与参考资料索引.md#LangGraph)。
 
 ---
 
@@ -19,23 +19,24 @@
 
 ### 1.1 定义
 
-在 LangGraph 的 **Graph API** 里，**Graph（图）** 可以先理解成：**由节点和有向边组成的一张可执行工作流结构图**。节点负责“这一站做什么”，边负责“这一站执行完后下一步往哪走”，`START` 和 `END` 分别表示图的入口和出口。
+在 LangGraph 的 **Graph API** 里，**Graph（图）** 可以看作：**由节点和有向边组成的一张可执行工作流结构图**。节点负责“这一站做什么”，边负责“这一站执行完后下一步往哪走”，`START` 和 `END` 分别表示图的入口和出口。
 
 这里的“图”不是只画给人看的流程图，而是**真的会被编译、运行、调度的程序结构**。当你把状态、节点和边定义好，再调用 `compile()`，LangGraph 会把这个图构建器编译成一个真正可运行的应用对象；之后就可以用 `invoke(...)`、`stream(...)` 等方式执行这张图。
 
-**官方文档与资源：**
-
-- **Graph API Overview**（英）：https://docs.langchain.com/oss/python/langgraph/graph-api | （中）：https://docs.langchain.org.cn/oss/python/langgraph/graph-api
-- **Use the Graph API**（英）：https://docs.langchain.com/oss/python/langgraph/use-graph-api | （中）：https://docs.langchain.org.cn/oss/python/langgraph/use-graph-api
-- **LangGraph Overview**（英）：https://docs.langchain.com/oss/python/langgraph/overview | （中）：https://docs.langchain.org.cn/oss/python/langgraph/overview
-
 ![有向图在工作流中的含义示意](images/23/23-1-1-1.jpeg)
 
-这张图可以这样看：左侧 **Start** 是入口，右侧 **End** 是出口，中间 `node 1 ~ node 5` 是不同业务步骤，箭头是执行方向。多条箭头从 Start 指向不同节点，说明流程可以分支或并行；多条路径最终汇聚到 End，说明不同路线最后可以收束到统一出口。后面你在 LangGraph 里写 `add_edge(START, "node_a")`、`add_edge("node_a", "node_b")`，本质上就是在把这种“有向工作流结构”落到代码里。
+这张图可以这样看：
 
-### 1.2 为什么这一章还要单独讲 Graph
+- **Start** 是入口，**End** 是出口。
+- `node 1 ~ node 5` 是不同业务步骤，箭头表示执行方向。
+- 多条箭头从 Start 发出，说明流程可以分支或并行。
+- 多条路径最终汇聚到 End，说明不同路线可以收束到统一出口。
 
-[第 22 章](22-LangGraph概述与快速入门.md) 已经讲过 LangGraph 四要素了，那为什么这一章还要把 Graph 单独拎出来？原因是：**上一章主要帮你建立“图能跑起来”的直觉，这一章要开始把“图构建器、状态接口、状态合并规则”讲得更工程化。**
+后面写 `add_edge(START, "node_a")`、`add_edge("node_a", "node_b")` 时，本质就是把这种“有向工作流结构”落到代码里。
+
+### 1.2 为什么单独讲 Graph
+
+[第 22 章](22-LangGraph概述与快速入门.md) 已经讲过 LangGraph 四要素。这里继续讲 Graph，是为了把“图构建器、状态接口、状态合并规则”讲清楚。上一章解决“能跑起来”，本章解决“为什么这样设计更稳”。
 
 真实项目里，Graph 这一层最容易踩坑的往往不是“节点函数怎么写”，而是下面这些问题：
 
@@ -43,9 +44,9 @@
 - 节点之间到底共享哪一份状态？某个节点只返回了一小段更新后，框架是覆盖旧值、追加列表，还是做自定义合并？
 - 当流程越来越复杂时，怎么让“控制结构本身”仍然清楚，而不是把跳转逻辑散落在一堆 Python 函数和 `if/while` 里？
 
-所以这一章不是重复“图由节点和边组成”这句话，而是要把 **Graph 负责控制结构，State 负责数据流转，而 State 又可以继续拆成 Schema 和 Reducer 两层机制** 这条主线讲清楚。
+本章主线可以记成一句话：**Graph 负责控制结构，State 负责数据流转，Schema 和 Reducer 负责把 State 设计清楚。**
 
-### 1.3 构建一张完整 Graph，最小流程还是这 5 步
+### 1.3 构建 Graph 的 5 步
 
 如果先不看条件边、`Send`、`Command`、`Runtime` 等进阶能力（这些在 [第 24 章](24-LangGraphAPI：节点、边与进阶.md) 系统讲），构建一张最基础的 `StateGraph`，最核心的流程还是下面 5 步：
 
@@ -55,10 +56,11 @@
 4. **编译图**：`graph = builder.compile()`，把构建器变成可运行对象。
 5. **执行图**：`graph.invoke(initial_state)`，传入初始状态，拿到最终状态。
 
-这里要特别强调一个初学者很容易忽略的点：**节点函数通常不需要返回完整 State，只需要返回“本节点想更新的那几个字段”就行。** 这些局部更新会按 State 上定义的 Reducer 规则合并回全局状态。也就是说，**Graph 管执行顺序，State 管共享数据，而 State 内部又是靠 Schema 和 Reducer 一起工作。**
+这里要特别注意：**节点函数通常不需要返回完整 State，只返回本节点要更新的字段即可。** 这些局部更新会按 Reducer 规则合并回全局状态。换成一句话就是：**Graph 管执行顺序，State 管共享数据，Schema 和 Reducer 管状态结构与合并规则。**
 
-再补充一个更贴近运行时的理解：**LangGraph 图并不是单纯“按文件里写的顺序一行行往下跑”**。当你执行 `compile()` 之后，底层运行时会按“步骤 / superstep”的方式推进图：某一步里哪些节点该执行、哪些状态更新会在下一步生效，都是由运行时调度出来的。  
-对初学者来说，先不需要钻进底层实现细节，你只要先记住：**多条边从同一个节点发散时，后续节点并不一定是“串行排队”执行；图会按运行时规则调度这些节点，并把它们产生的状态更新合并回 State。** 这也是后面你看到“并行分支”和“同一步多个节点同时写状态”时，不会觉得奇怪的原因。
+`compile()` 之后，图就不再只是“节点和边的声明”。运行时会按一轮一轮的步骤推进：这一轮哪些节点该执行，哪些更新要等到下一轮才能生效，都会由运行时根据边和状态通道来调度。
+
+因此，多条边从同一个节点发散时，后续节点不一定是简单排队；多个节点写回同一份 State 时，也不是互相改全局变量，而是把各自的更新交给 Reducer 合并。这一点会贯穿本章后面的 State 和 Reducer。
 
 ### 1.4 案例：构建一个完整的固定流程图
 
@@ -75,9 +77,9 @@
 
 [BuildWholeGraphSummary.py](案例与源码-3-LangGraph框架/02-graph/BuildWholeGraphSummary.py ":include :type=code")
 
-### 1.5 真实项目里设计 Graph 结构时，先想这几个问题
+### 1.5 设计 Graph 的几个问题
 
-本章案例里的图都很小，但真实项目一旦变复杂，Graph 结构设计就不能只靠“想到哪就加哪”。动手写图之前，建议先想清楚这几个问题：
+本章案例里的图都很小。真实项目一旦变复杂，就不能“想到哪就加哪”。动手写图之前，先想清楚几个问题：
 
 - **哪些步骤应该拆成独立节点？** 如果某段逻辑需要单独调试、单独复用、单独观察耗时，通常适合拆成节点；如果只是一个很小的局部计算，不一定非要硬拆。
 - **哪些流程是固定边，哪些流程应该交给条件边？** 例如“先检索再总结”通常可以是固定边，“如果检索结果不够就重新查询，否则进入回答生成”就更适合条件边。
@@ -94,23 +96,23 @@
 
 在 LangGraph 中，**State（状态）** 是贯穿整张图执行过程的一份**共享数据快照**。每个节点都会接收当前 State，执行自己的逻辑，然后返回一份“状态更新”；LangGraph 再根据每个字段对应的 **Reducer（规约函数）**，把这份更新合并回全局 State。
 
-所以对初学者来说，最值得先记住的是这句话：
+入门阶段先抓住这句话：
 
 **State = Schema（模式） + Reducer（规约函数）**
 
 - **Schema** 负责定义“状态里有哪些字段、每个字段是什么类型”；放到本章语境里，主要指的就是 **State Schema**。
 - **Reducer** 负责定义“某个节点返回了这个字段的新值时，应该怎么和旧状态合并”。
 
-如果没有统一 State，节点之间就很容易退回到“你手动从 A 函数拿一堆返回值，再自己拼给 B 函数”的写法，流程一复杂就会乱。LangGraph 把 State 放在中心位置，本质上是在帮你建立一个**单一事实来源（Single Source of Truth）**：所有节点都围着同一份状态读写，而不是各自维护一套容易打架的私有数据。
+如果没有统一 State，节点之间就很容易退回到“你手动从 A 函数拿一堆返回值，再自己拼给 B 函数”的写法，流程一复杂就会乱。LangGraph 把 State 放在中心位置，相当于帮你建立一个**单一事实来源（Single Source of Truth）**：所有节点都围着同一份状态读写，而不是各自维护一套容易打架的私有数据。
 
 接下来这部分可以按两层去学：
 
 - 先看 **State Schema**：状态里到底有哪些字段、字段类型是什么；
 - 再看 **Reducer**：节点返回了字段更新后，这些更新最终怎么合并回 State。
 
-### 2.2 案例：用最小 State 例子理解“进图、出图、原样透传”
+### 2.2 案例：最小 State
 
-这个案例故意不写任何业务节点，只连了一条 `START → END` 的边，用来验证一件事：**`invoke(initial_state)` 传进去的就是 State 的初始值，如果中间没有节点更新它，最终就会原样返回。**
+这个案例故意不写任何业务节点，只连了一条 `START → END` 的边，用来验证一件事：`invoke(initial_state)` 传进去的就是 State 的初始值，如果中间没有节点更新它，最终就会原样返回。
 
 这个案例很适合先建立两个基础直觉：
 
@@ -125,7 +127,7 @@
 
 根据 LangGraph 官方 Graph API 文档，State Schema 常见可以用 **TypedDict**、**Pydantic BaseModel**，也可以用 **dataclass**。本仓库主线案例主要用 `TypedDict`，因为它轻量、直接，和“状态就是一份 dict 快照”这件事最贴近。
 
-| State Schema 写法      | 可以先怎么理解                   | 优点                                             | 更适合的场景                                     |
+| State Schema 写法      | 入门理解                         | 优点                                             | 更适合的场景                                     |
 | ---------------------- | -------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
 | **TypedDict**          | 带类型标注的字典结构             | 轻量、写法简单、性能开销低、很适合教学和流程状态 | 大多数 LangGraph 状态建模起步场景                |
 | **Pydantic BaseModel** | 带运行时校验和字段约束的数据模型 | 能做更强的数据校验、默认值、嵌套模型、字段说明   | 对外接口更严格、数据结构更复杂、希望失败尽早暴露 |
@@ -138,19 +140,29 @@
 - 如果只是想给 State 字段加默认值，**dataclass** 也可以考虑。
 - 不要为了“显得更工程化”一上来把所有内部状态都做成复杂嵌套模型。LangGraph 状态最怕的不是“不够高级”，而是“字段太多、边界不清、谁在改什么看不出来”。
 
-### 2.4 State 不只有一种 Schema：state_schema、input_schema、output_schema
+### 2.4 三种 Schema
 
-很多初学者第一次看 `StateGraph(OverallState, input_schema=InputState, output_schema=OutputState)` 会有点懵：既然已经有 `OverallState` 了，为什么还要额外写 `input_schema` 和 `output_schema`？
+很多人第一次看 `StateGraph(OverallState, input_schema=InputState, output_schema=OutputState)` 会有点懵：既然已经有 `OverallState` 了，为什么还要额外写 `input_schema` 和 `output_schema`？
 
 原因是：**图内部真正维护的完整状态，和这张图对外暴露的输入输出接口，不一定是一回事。**
 
-| 名称              | 作用                                          | 初学者理解方式                                       |
+| 名称              | 作用                                          | 直观理解方式                                         |
 | ----------------- | --------------------------------------------- | ---------------------------------------------------- |
 | **state_schema**  | 定义图内部完整状态空间，节点通常围绕它读写    | “图内部完整工作台上有哪些数据”                       |
 | **input_schema**  | 限制调用方 `invoke(...)` 进图时允许传哪些字段 | “外部用户进门时只能带什么材料”                       |
 | **output_schema** | 限制图执行结束后最终对外返回哪些字段          | “最终只把哪些结果交给调用方，不把内部草稿全暴露出去” |
 
-这里可以顺手把术语关系记成一条线：
+![StateGraph 输入输出隔离：外部调用先经过 input_schema 过滤，内部普通节点围绕 state_schema 运行，出图时再由 output_schema 过滤返回](images/23/23-2-4-1.svg)
+
+这三层可以按执行链路来理解：
+
+- 外部调用 `graph.invoke(input_data)` 时，先经过 `input_schema` 约束，调用方不能随意把内部字段塞进来。
+- 图内部从 `START` 到普通节点再到 `END`，节点真正围绕完整的 `state_schema` 工作。
+- 图执行结束后，再经过 `output_schema` 过滤，只把对外契约里允许返回的字段交给调用方。
+
+`input_schema` 和 `output_schema` 不是为了“多写几份类型”，而是为了把**服务边界**和**内部工作台**分开。这样一来，图内部后续即使增加 `retrieved_docs`、`route_reason`、`retry_count` 之类字段，也不一定影响外部 API。
+
+术语关系可以记成一条线：
 
 - **Schema** 是总称，表示“数据结构的定义方式”
 - **State Schema** 是本章最核心的 Schema，专门描述图内部状态
@@ -158,11 +170,11 @@
 
 如果不显式指定 `input_schema` 和 `output_schema`，默认通常就和 `state_schema` 一致；但一旦这张图要变成一个对外服务接口，**把“内部状态”和“外部契约”拆开，会比直接把整个 State 暴露出去更稳。**
 
-这里再补充一个很实用的工程理解：`state_schema` 规定的是图的完整状态空间，不代表每个节点都必须读写的字段一样多。真实项目里，某个节点往往只关心很少几键（例如检索节点主要读 `query`，汇总节点主要读 `rag_result` / `web_search_result`）。**运行时**节点仍会收到当前完整 state（dict），但你可以在**类型标注**上用更小的 `TypedDict`、或只注解为 `dict` 并在文档/命名上约定“本节点只使用某几键”，让依赖关系可读、重构时好判断影响面。
+`state_schema` 规定的是图的完整状态空间，但这不等于每个节点都要读写所有字段。真实项目里，检索节点可能只关心 `query`，汇总节点主要读 `rag_result` / `web_search_result`，审核节点只处理 `draft` 和 `review_result`。运行时会把当前完整 state 交给节点，但节点实现上应当只依赖自己真正需要的字段；必要时也可以用更小的 `TypedDict` 做类型标注，让依赖关系更清楚。
 
-### 2.5 案例：用 input_schema / output_schema 收紧图的对外接口
+### 2.5 案例：输入输出隔离
 
-这个案例就是在演示 2.4 这件事：**调用方只需要传 `question`，最终只拿到 `answer`；至于图内部是不是还保留了别的字段，那是内部实现细节，不一定要暴露出去。**
+这个案例对应 2.4 里的输入输出隔离：**调用方只需要传 `question`，最终只拿到 `answer`；至于图内部是不是还保留了别的字段，那是内部实现细节，不一定要暴露出去。**
 
 **这个案例重点看什么：**
 
@@ -177,9 +189,11 @@
 
 学完 `State Schema` 和 `input_schema / output_schema` 之后，State 的“字段长什么样”这一半就比较清楚了。接下来要补上的，就是另一半：**字段更新时到底怎么合并。** 这正是 Reducer 负责的事。
 
-## 3、State 的更新机制：Reducer（规约函数）
+---
 
-这里把 Reducer 单独提成一个二级标题，不是说它脱离了 State，而是为了让结构更清楚。概念上它仍然属于 State，只是值得单独展开。你可以把前后关系理解成：
+## 3、Reducer（状态合并）
+
+Reducer 仍然属于 State 设计，只是它很关键，值得单独展开。前后关系可以这样看：
 
 - `Graph` 负责描述流程结构
 - `State` 负责描述共享数据
@@ -192,7 +206,7 @@
 
 前面已经说过，节点一般只返回“局部状态更新”，那这些更新到底怎么和旧状态合并？答案就是 **Reducer（规约函数）**。
 
-对某个 State 字段来说，Reducer 本质上就是一个“**旧值 + 新增更新 → 合并后新值**”的函数。不同字段可以有不同 Reducer；如果某个字段没有显式指定 Reducer，LangGraph 默认就按**覆盖更新**处理，也就是节点返回的新值直接替换这个字段原来的旧值。
+对某个 State 字段来说，Reducer 可以看成一个“**旧值 + 新增更新 → 合并后新值**”的函数。不同字段可以有不同 Reducer；如果某个字段没有显式指定 Reducer，LangGraph 默认就按**覆盖更新**处理，也就是节点返回的新值直接替换这个字段原来的旧值。
 
 在 `TypedDict` 里，指定 Reducer 的常见写法是 `Annotated[字段类型, reducer函数]`，例如：
 
@@ -210,7 +224,25 @@ class MyState(TypedDict):
     latest_answer: str
 ```
 
-这段定义可以这样理解：
+```mermaid
+flowchart LR
+    old["旧 State"]
+    update1["节点 A 返回局部更新"]
+    update2["节点 B 返回局部更新"]
+    reducer["按字段 Reducer 合并"]
+    new["新 State"]
+
+    old --> reducer
+    update1 --> reducer
+    update2 --> reducer
+    reducer --> new
+
+    reducer -->|messages| msg["add_messages<br/>追加或按 ID 更新"]
+    reducer -->|tags 和 count| add["operator.add<br/>拼接或累加"]
+    reducer -->|latest_answer| cover["默认覆盖<br/>保留最新值"]
+```
+
+按字段来看：
 
 - `messages` 用 `add_messages` 合并，适合聊天历史这种“新增消息追加到列表里”的场景。
 - `tags` 和 `count` 用 `operator.add`，分别表示列表拼接和数值累加。
@@ -218,7 +250,7 @@ class MyState(TypedDict):
 
 ### 3.2 案例一：默认覆盖更新
 
-如果一个字段没有写 `Annotated[..., reducer]`，默认就是**覆盖更新**。这个行为本身没问题，反而非常适合“这个字段永远只关心最新值”的场景，比如 `current_step`、`latest_answer`、`final_summary`。
+如果一个字段没有写 `Annotated[..., reducer]`，默认就是**覆盖更新**。这个行为本身没问题，适合“这个字段永远只关心最新值”的场景，比如 `current_step`、`latest_answer`、`final_summary`。
 
 这个案例里，`node1` 先把 `foo` 改成 `22`，`node2` 再把 `bar` 改成新列表。因为 `foo`、`bar` 都没声明特殊 Reducer，所以它们都是按默认覆盖规则更新。
 
@@ -236,7 +268,7 @@ class MyState(TypedDict):
 
 [StateReducer_AddMessages.py](案例与源码-3-LangGraph框架/03-state/reducers/StateReducer_AddMessages.py ":include :type=code")
 
-这个案例还有一个细节很值得记住：调用 `graph.invoke(...)` 时，`messages` 里既可以传 `HumanMessage(...)` 这种对象，也可以传 `{"role": "...", "content": "..."}` 这类字典格式；如果 State 上用了 `add_messages`，运行时会尽量把它们转换成 LangChain Message 对象。因此，在节点里读正文时，通常应该用 `state["messages"][-1].content`，而不是把最后一条消息当普通字符串。
+这个案例还有一个细节需要注意：调用 `graph.invoke(...)` 时，`messages` 里既可以传 `HumanMessage(...)` 这种对象，也可以传 `{"role": "...", "content": "..."}` 这类字典格式；如果 State 上用了 `add_messages`，运行时会尽量把它们转换成 LangChain Message 对象。因此，在节点里读正文时，通常应该用 `state["messages"][-1].content`，而不是把最后一条消息当普通字符串。
 
 ### 3.4 案例三：operator.add 用在列表、字符串、数值上
 
@@ -270,11 +302,11 @@ class MyState(TypedDict):
 
 [StateReducer_OperatorAdd3.py](案例与源码-3-LangGraph框架/03-state/reducers/StateReducer_OperatorAdd3.py ":include :type=code")
 
-### 3.5 案例四：operator.mul 为什么容易踩坑
+### 3.5 案例四：operator.mul 边界
 
-这个案例建议你不要只看“代码能不能跑”，而要重点理解**为什么结果会变成 0.0**。原因在于：对带 Reducer 的字段来说，LangGraph 合并更新时会有“旧值”和“新值”的规约过程；当字段类型是 `float` 且用 `operator.mul` 做乘法规约时，如果初始阶段参与规约的旧值是 `0.0`，那第一次就会变成 `0.0 * update = 0.0`，后面再乘什么都还是 0.0。
+这个案例不要只看“代码能不能跑”，要重点理解**为什么结果会变成 0.0**。对带 Reducer 的字段来说，LangGraph 合并更新时会经过“旧值 + 新值”的规约过程；当字段类型是 `float` 且用 `operator.mul` 做乘法规约时，如果初始旧值是 `0.0`，第一次就会变成 `0.0 * update = 0.0`，后面再乘什么都还是 0.0。
 
-所以这个案例真正想提醒你的不是“`operator.mul` 永远不能用”，而是：**乘法这类对单位元敏感的规约逻辑，不能只看 reducer 函数本身，还要认真处理初始值和首次合并边界。** 在真实项目里，如果这类边界不好直接靠内置函数表达，就应该写自定义 Reducer。
+所以这个案例真正想说明的不是“`operator.mul` 永远不能用”，而是：**乘法这类对单位元敏感的规约逻辑，不能只看 reducer 函数本身，还要处理好初始值和首次合并边界。** 在真实项目里，如果这类边界不好直接靠内置函数表达，就应该写自定义 Reducer。
 
 【案例源码】`案例与源码-3-LangGraph框架/03-state/reducers/StateReducer_OperatorMul.py`
 
@@ -289,7 +321,7 @@ def my_reducer(current_value, update_value):
     return merged_value
 ```
 
-也就是说，**Reducer 拿到的是当前旧值和本次节点更新值，返回的是合并后的新值。**
+换句话说，**Reducer 拿到的是当前旧值和本次节点更新值，返回的是合并后的新值。**
 
 这个案例用 `MyOperatorMul(current, update)` 专门处理乘法第一次规约时 `current == 0.0` 的问题：如果判断这是第一次合并，就把它当作从乘法单位元 `1.0` 开始；否则正常做 `current * update`。
 
@@ -297,7 +329,7 @@ def my_reducer(current_value, update_value):
 
 [StateReducer_Custom.py](案例与源码-3-LangGraph框架/03-state/reducers/StateReducer_Custom.py ":include :type=code")
 
-### 3.7 案例六：同一个 State 里可以给不同字段配置不同合并策略
+### 3.7 案例六：字段级合并策略
 
 真实业务里的状态通常不会只有一个字段。更常见的情况是：**聊天消息要追加，标签列表要拼接，评分要累加，最新结论要覆盖。** 这就意味着同一个 State 里，不同字段本来就应该有不同 Reducer。
 
@@ -307,15 +339,17 @@ def my_reducer(current_value, update_value):
 - `tags: Annotated[List[str], operator.add]`：标签列表拼接。
 - `score: Annotated[float, operator.add]`：数值分数累加。
 
-同时它还演示了一个很有实际价值的结构：**从 `START` 同时连到多个节点，让多个分支分别产出不同状态更新，最后由各字段自己的 Reducer 负责合并。** 这正是后面学习并行分支、复杂 Agent 图时很重要的基础。
+同时它还演示了一种常见结构：**从 `START` 同时连到多个节点，让多个分支分别产出不同状态更新，最后由各字段自己的 Reducer 负责合并。** 这是后面学习并行分支和复杂 Agent 图的基础。
 
 【案例源码】`案例与源码-3-LangGraph框架/03-state/reducers/StateReducersMyChatBot.py`
 
 [StateReducersMyChatBot.py](案例与源码-3-LangGraph框架/03-state/reducers/StateReducersMyChatBot.py ":include :type=code")
 
-### 3.8 Reducer 怎么选，才更贴近真实项目
+### 3.8 Reducer 选型
 
-学完这些案例后，最重要的不是“背住每个 Reducer 名字”，而是能根据业务字段语义选对合并方式。
+学完这些案例后，不要只背 Reducer 名字。真实项目里更重要的是：先看字段语义，再选合并方式。
+
+![Reducer 选型示意：默认覆盖适合最新值，add_messages 适合消息历史，operator.add 适合列表或数值累加，自定义 Reducer 适合去重和按 ID 合并](images/23/23-3-8-1.png)
 
 | 业务字段类型                                         | 更适合的 Reducer                      | 典型例子                                             |
 | ---------------------------------------------------- | ------------------------------------- | ---------------------------------------------------- |
@@ -325,23 +359,130 @@ def my_reducer(current_value, update_value):
 | 计数 / 分数 / token 成本累计                         | `operator.add`                        | `retry_count`、`total_score`、`token_cost`           |
 | 乘积、最大值、去重合并、按时间戳保留最新值等特殊逻辑 | 自定义 Reducer                        | 风险分数聚合、按 ID 合并对象列表、保留优先级最高结果 |
 
-**几个实践建议：**
+实践时重点看这几条：
 
-- **不要把所有字段都默认覆盖，也不要把所有列表都无脑 `operator.add`。** 先问清楚这个字段的业务语义：是“最新值”，还是“历史累积”，还是“需要按 ID 合并”。
+- **不要把所有字段都默认覆盖，也不要把所有列表都直接套 `operator.add`。** 先问清楚这个字段的业务语义：是“最新值”，还是“历史累积”，还是“需要按 ID 合并”。
 - **消息历史优先考虑 `add_messages`，而不是普通列表相加。** 因为聊天消息往往涉及消息对象格式转换、按 ID 更新旧消息、人机介入修正等问题。
-- **自定义 Reducer 里一定要认真处理首次合并、空值、重复值、顺序稳定性这些边界。** 很多状态 bug 不是节点逻辑错了，而是 Reducer 合并规则没设计清楚。
+- **自定义 Reducer 里要处理好首次合并、空值、重复值、顺序稳定性这些边界。** 很多状态 bug 不是节点逻辑错了，而是 Reducer 合并规则没设计清楚。
+- **并行分支写同一个字符串字段时，要谨慎使用 `operator.add`。** 字符串拼接依赖写入顺序，多个并行节点同时写入时可读性和稳定性都不如“先收集列表，再由汇总节点统一排序和拼接”。对候选文档、标签、片段这类结果，优先用列表字段承接。
 - **State 字段不要无限膨胀。** 如果一个字段只是临时中间变量，而且后续节点根本不再用，不一定非要长期留在全局 State 里；否则图运行久了，状态会越来越难读。
 
-还有一个经常被初学者忽略、但在真实项目里很重要的点：**State 不只是“一次 `invoke()` 里的临时变量”**。  
-当后面你开始学习 `checkpointer`、`thread_id`、状态历史、故障恢复时，就会发现 LangGraph 的 State 其实还承担着“可持久化工作流上下文”的角色。也就是说：
+State 也不只是“一次 `invoke()` 里的临时变量”。后面学习 `checkpointer`、`thread_id`、状态历史、故障恢复时，你会看到 State 还承担着“可持久化工作流上下文”的角色：
 
 - 同一个 `thread_id` 下，多次调用可以继续沿用同一份状态上下文；
 - 图执行中途报错时，只要状态已经被持久化，就有机会从上一次检查点恢复；
-- `get_state()` / `get_state_history()` 这类能力，本质上也是围绕 State 快照展开的。
+- `get_state()` / `get_state_history()` 这类能力，也都是围绕 State 快照展开的。
 
-这一层内容在本章先建立概念就够了，完整展开会放到后面的高级特性章节；你现在只需要先记住：**State 既是图运行时的共享数据结构，也是后续持久化、短期记忆和故障恢复的基础。**
+这一层在本章先建立概念即可。现在只要把 State 看成两件事的交汇点：它既是图运行时的共享数据结构，也是后续持久化、短期记忆和故障恢复的基础。
 
 ---
+
+## 4、图在运行时如何推进
+
+前面已经把 Graph、State、Reducer 讲完了。现在回到一个更工程化的问题：你写下来的逻辑图，运行时到底怎么跑？
+
+LangGraph 底层采用的是 Pregel 风格的图计算思路。这里只要建立三个直觉：多个节点可以在同一轮被调度；节点返回的是更新，不是直接修改全局变量；有了检查点之后，状态历史可以被恢复和回放。
+
+### 4.1 为什么要理解运行时
+
+如果只看 `add_node()` 和 `add_edge()`，很容易以为 LangGraph 只是按箭头顺序挨个调函数。实际执行更接近下面这套模型：
+
+- 每个节点会被转换成运行时里的 **Actor**。
+- State 字段和边的触发关系会被组织成不同 **Channel**。
+- 图按一个个 **Superstep** 往前推进。
+- 每个 Superstep 里，运行时先决定哪些 Actor 该执行，再并行执行这些 Actor，最后统一合并它们写出的更新。
+
+这解释了一个关键问题：**LangGraph 的状态更新不是节点函数原地改全局变量，而是节点返回更新，运行时按通道和 Reducer 统一合并。** 所以并行分支、动态分发和多智能体场景里，Reducer 设计很重要。
+
+### 4.2 从逻辑图到 Pregel 运行时
+
+你在代码里定义节点和边，调用 `builder.compile()` 后，运行时会把它转换成 Pregel 图。节点变成 Actors，状态字段、入口、分支触发关系等变成 Channels。
+
+![逻辑图编译为 Pregel 图：节点和边转换成 Actors 与 Channels，状态字段 aggregate 也成为运行时通道之一](images/23/23-4-2-1.png)
+
+可以把它理解成：
+
+- **逻辑图** 是你写给开发者看的：`a -> b -> b_2 -> d`、`a -> c -> d`。
+- **Pregel 图** 是运行时真正调度用的：哪些 Actor 订阅哪些 Channel，执行后又写入哪些 Channel。
+
+换句话说，`compile()` 不是形式主义。它会把你声明式写出的图结构，变成一套可执行、可检查、可流式观察、可持久化的运行时结构。
+
+### 4.3 Actor 和 Channel 怎么配合
+
+在 Pregel 视角下，一个节点不是孤立函数，而是一个订阅某些 Channel、执行后写入某些 Channel 的 Actor。
+
+![Actor 内部订阅与写入示意：节点 a 订阅 branch:to:a，写入 branch:to:b 与 branch:to:c；节点 d 订阅 branch:to:d，执行后不再写入分支通道](images/23/23-4-3-1.png)
+
+这张图可以这样读：
+
+- 节点 `a` 订阅 `branch:to:a`，被触发后写入 `branch:to:b` 和 `branch:to:c`。
+- 节点 `b` 订阅 `branch:to:b`，执行后写入 `branch:to:b_2`。
+- 节点 `d` 订阅 `branch:to:d`，执行后不再写入新的分支通道，流程就自然走向结束。
+
+所以边的本质可以进一步理解成：**它不是简单画一条线，而是在告诉运行时“哪个节点执行完后，要向哪个节点对应的触发通道写入信号”。**
+
+### 4.4 Superstep：图是按步骤推进的
+
+Pregel 模型里还有一个很关键的词：**Superstep**。你可以先把它理解成“一轮图调度”。每一轮通常可以拆成三步：
+
+1. **Plan**：根据上一轮 Channel 的更新，决定这一轮哪些 Actor 要执行。
+2. **Execute**：并行执行这些 Actor。只要在同一轮被选中，它们就不是简单串行排队。
+3. **Update**：把这些 Actor 写出的更新统一合并回 Channels 和 State。
+
+![Superstep 执行过程：Step0 执行 a，Step1 执行 b/c，Step2 执行 b_2/d，Step3 再执行 d 后结束](images/23/23-4-4-1.png)
+
+用上图里的结构来理解：
+
+- `Step0`：节点 `a` 被触发，写入去往 `b` 和 `c` 的通道。
+- `Step1`：节点 `b` 和 `c` 都被触发，可以在同一个 superstep 里执行。
+- `Step2`：`b_2` 和 `d` 被触发，其中 `c` 的结果已经可以进入 `d`。
+- `Step3`：`d` 再次接收到来自 `b_2` 分支的更新，执行后没有新的下游任务，图结束。
+
+这也解释了为什么你在设计并行分支时要特别关心 Reducer：**多个 Actor 在同一步或相邻步骤里写同一个字段时，最终状态能不能稳定、正确地合并，取决于这个字段的 Reducer。**
+
+### 4.5 StateSnapshot
+
+配置 Checkpointer 后，LangGraph 不只是保存最后结果，还会保存执行过程中的状态快照。官方 API 里常见的两个方法是：
+
+- `graph.get_state(config)`：获取某个 `thread_id` 下最近一次状态快照。
+- `graph.get_state_history(config)`：获取某个 `thread_id` 下的历史状态快照序列。
+
+这些快照通常可以理解成 **StateSnapshot**，里面最值得关注的不是只有 `values`，还包括：
+
+| 字段            | 入门理解                                                        |
+| --------------- | --------------------------------------------------------------- |
+| `values`        | 当前状态值，也就是这一刻 State 里保存了什么                     |
+| `next`          | 下一步准备执行哪些节点                                          |
+| `config`        | 这份快照对应的运行配置，通常包含 `thread_id` 和 checkpoint 信息 |
+| `metadata`      | 与快照相关的来源、步骤等元数据                                  |
+| `parent_config` | 父快照配置，用来串起历史链路                                    |
+| `interrupts`    | 当前未解决的中断信息，常见于人机协作场景                        |
+
+`next` 这个字段尤其关键：它告诉你“如果从这份快照继续跑，下一步会去哪里”。这就是状态历史对断点恢复、时间回溯和人工介入有价值的原因。它不是普通日志，而是一份可以被运行时继续使用的执行现场。
+
+---
+
+**章节思考题：**
+
+1. 为什么 State 不是随手放变量的字典？
+
+   **参考思路：** State 是整张图的数据契约，决定节点能读写什么、并行结果怎么合并、后续如何恢复和调试。字段随便加会让图越来越难维护。
+
+2. 设计 State 字段时，你会如何区分输入、过程状态和输出？
+
+   **参考思路：** 输入字段承接外部请求，过程字段保存中间分类、检索结果、工具返回，输出字段对外暴露最终结果。三者混在一起会让接口和内部实现互相绑死。
+
+3. Reducer 选错会产生什么隐蔽 bug？
+
+   **参考思路：** 该追加的被覆盖，会丢历史；该覆盖的被追加，会状态膨胀；并行结果如果没有按业务语义合并，最终状态可能顺序不稳、重复或冲突。Reducer 是业务规则，不只是语法。
+
+4. 什么时候字段应该留在内部 State，而不是放进 input_schema 或 output_schema？
+
+   **参考思路：** 只服务内部节点流转、调试或中间计算的字段留在内部 State；外部调用必须提供的才进 input，外部确实需要消费的才进 output。接口越克制，图越容易演进。
+
+5. 为什么理解 Superstep 有助于设计 Reducer？
+
+   **参考思路：** 因为多个节点可能在同一轮或相邻轮写入同一个字段，最终状态不是靠某个节点手动拼出来的，而是由运行时统一合并。Reducer 设计错了，并行分支越多，状态越容易出现覆盖、重复或顺序不稳定。
 
 **本章小结：**
 
@@ -350,5 +491,6 @@ def my_reducer(current_value, update_value):
 - **State = Schema + Reducer**：Schema 定义字段结构，Reducer 定义字段更新怎么和旧状态合并；把两者放在一起看，才是完整的 State 设计。
 - **`state_schema`、`input_schema`、`output_schema` 要分清楚**：内部完整状态是一回事，对外输入输出契约是另一回事。
 - **Reducer 选择要跟业务语义对齐**：默认覆盖适合最新值，`add_messages` 适合消息历史，`operator.add` 适合拼接/累加，自定义 Reducer 适合更复杂的合并规则。
+- 学完本章后，你至少应该能说清 **Graph、State、Schema、Reducer** 四层关系，知道它们不是同一层东西；知道 `state_schema`、`input_schema`、`output_schema` 各自负责什么边界；能根据字段语义选择默认覆盖、`add_messages`、`operator.add` 或自定义 Reducer。
 
 **建议下一步：** 先按顺序跑一遍 `BuildWholeGraphSummary.py`、`DefState.py`、`StateSchema.py` 和 `03-state/reducers` 目录下所有 Reducer 案例，然后自己做两个小练习：把 `BuildWholeGraphSummary.py` 的 `process_data` 改成用 `operator.add` 追加历史记录；把 `StateReducersMyChatBot.py` 再加一个 `latest_summary` 字段，用默认覆盖保存最新摘要。做完后进入 [第 24 章 - LangGraph API：节点、边与进阶](24-LangGraphAPI：节点、边与进阶.md)，继续学习节点、普通边、条件边和 `Command` / `Send` / `Runtime`。

@@ -5,12 +5,12 @@
 **本章课程目标：**
 
 - 从“知道 LangChain 是什么”真正走到“**亲手跑通第一次 LangChain 调用**”，完成从环境准备到 HelloWorld 的闭环。
-- 理解接入大模型最重要的 **调用三件套**：**API Key、模型名、Base URL**，并掌握 LangChain **0.x / 1.x** 两种基础写法。
+- 理解接入大模型最重要的 **调用三件套**：**API Key、模型名、Base URL**，并以 LangChain **1.x** 写法作为主线，同时能读懂旧资料里的 classic 写法。
 - 会运行并理解本章全部案例：**环境检查、HelloWorld、多模型共存、企业级封装、流式输出**，为后续 [Model I/O](11-Model-I-O与模型接入.md)、[Ollama 本地调用](12-Ollama本地部署与调用.md)、[提示词与消息模板](13-提示词与消息模板.md)、[输出解析器](14-输出解析器.md) 打基础。
 
-**前置知识建议：** 已学习 [第 9 章 LangChain 概述与架构](9-LangChain概述与架构.md)，对 LangChain 的定位、包结构与核心模块已有整体印象；具备 Python 环境与包管理基础。环境与运行约定可配合阅读 [新手入门与常见问题](新手入门与常见问题.md)。
+**学习建议：** 这一章的目标很朴素：先让一次模型调用真的跑起来。学习时先确认依赖、模型名、API Key、Base URL 这几项，再看代码结构；第一次成功后，再比较多模型共存和工程化封装。遇到旧教程里的 0.x 写法，重点看它和本章 1.x 写法在入口和对象组织上有什么差别。
 
-**学习建议：** 本章建议按 **“HelloWorld 是什么 → 环境与依赖 → 调用三件套 → 第一个案例 → 多模型共存 → 工程化写法”** 的顺序学习。不要一上来就记太多 API，先把第一次调用跑通，再理解它为什么这样写。需要说明的是：**LangChain 官方主线已经进入 1.x 时代**，因此本章以 **1.x 官方文档和当前项目依赖**为主，同时保留课程中仍然需要认识的 0.x / 经典写法，帮助你读懂旧资料与旧代码。
+**官方文档与资源**：详见 [工具导航与参考资料索引 - LangChain](工具导航与参考资料索引.md#_LangChain)。
 
 ---
 
@@ -26,7 +26,7 @@ LangChain 可以通过不同集成包接入很多模型提供商，官方提供�
 
 本课程的选型是：
 
-- **主线模型**：阿里云百炼 / 通义千问
+- **主要模型**：阿里云百炼 / 通义千问
 - **辅助模型**：DeepSeek
 - **扩展平台**：OpenRouter、硅基流动、Ollama 等
 
@@ -35,11 +35,11 @@ LangChain 可以通过不同集成包接入很多模型提供商，官方提供�
 1. **对国内开发者更友好**：注册、获取 API Key、访问稳定性、成本控制通常都更容易。
 2. **便于迁移理解**：无论是百炼、DeepSeek，还是其他兼容 OpenAI 协议的平台，本质上都绕不开 **API Key、模型名、Base URL** 这套调用逻辑。
 
-也就是说，本章虽然主要用 **阿里百炼 + DeepSeek** 举例，但你真正要学会的是“**怎么用 LangChain 接模型**”，而不是只会某一个平台。
+因此，本章虽然主要用 **阿里百炼 + DeepSeek** 举例，但你真正要学会的是“**怎么用 LangChain 接模型**”，而不是只会某一个平台。
 
 ### 1.2 Python 版本与项目环境约定
 
-这一点一定要先说明清楚，因为它直接决定你后面会不会遇到一堆莫名其妙的兼容性问题。
+这一点先说明清楚，因为它直接决定你后面会不会遇到一连串兼容性问题。
 
 根据 **LangChain 1.x 官方安装文档**和本项目当前依赖约定，建议你使用：
 
@@ -47,7 +47,7 @@ LangChain 可以通过不同集成包接入很多模型提供商，官方提供�
 - **支持范围**：Python **3.10–3.13**
 - **不建议使用**：Python **3.14**
 
-本仓库根目录的 [requirements.txt](requirements.txt) 已明确写明：项目当前推荐 **Python 3.10**，并说明 **`langchain-redis` 等依赖暂未兼容 3.14**。因此，本章不再沿用旧资料里常见的“Python 3.8+”说法，而是建议你直接按本项目约定来，后续章节更省心。
+本仓库根目录的 `requirements.txt` 已明确写明：项目当前推荐 **Python 3.10**，并说明 **`langchain-redis` 等依赖暂未兼容 3.14**。因此，本章不再沿用旧资料里常见的“Python 3.8+”说法，而是建议你直接按本项目约定来，后续章节更省心。
 
 如果你是第一次跑本仓库案例，推荐做法是：
 
@@ -59,10 +59,10 @@ LangChain 可以通过不同集成包接入很多模型提供商，官方提供�
 
 ### 1.3 运行案例前置注意事项
 
-这一节非常重要，很多初学者第一次跑不通不是代码问题，而是这两个约定没注意到。
+先看两个运行约定。很多人第一次跑不通不是代码问题，而是下面两点没注意到。
 
 **约定一：尽量在项目根目录运行案例。**  
-本仓库很多脚本通过 `load_dotenv()` 从当前工作目录读取 `.env`。如果你在案例子目录里直接运行脚本，可能会读不到根目录下的 `.env`，从而出现 API Key 为空、401、403 等报错。
+这样更便于统一管理虚拟环境、依赖和输出文件。普通 Python 脚本直接调用 `load_dotenv()` 时，通常会从脚本位置向上查找 `.env`，并不严格依赖当前工作目录；但在 IDE、REPL 或调试器中，查找起点可能受工作目录配置影响。如果 API Key 为空，请先确认根目录存在 `.env`、变量名与代码一致，再检查 IDE 或调试器的工作目录。
 
 推荐写法：
 
@@ -71,15 +71,7 @@ python 案例与源码-2-LangChain框架/01-helloworld/LangChainV1.0.py
 ```
 
 **约定二：先配置 `.env`，不要把 API Key 写死在代码里。**  
-项目根目录提供了 [`.env-example`](.env-example)，你可以复制一份改名为 `.env`，然后填入真实 Key。这样既安全，也方便切换环境。
-
-本仓库里由于历史兼容和章节演进，环境变量命名会同时看到：
-
-- `QWEN_API_KEY`
-- `aliQwen-api`
-- `deepseek-api`
-
-这不是最佳命名风格，但为了兼容现有案例，仓库暂时保留这几种写法。**你在新项目里最好统一命名**；但在学习本仓库案例时，先按对应脚本里的 `os.getenv("...")` 名称配置即可。
+项目根目录提供了 `.env-example`，你可以复制一份改名为 `.env`，然后填入真实 Key。这样既安全，也方便切换环境。
 
 ---
 
@@ -95,14 +87,13 @@ python 案例与源码-2-LangChain框架/01-helloworld/LangChainV1.0.py
 
 这三项我把它简称为“**调用三件套**”。
 
-你可以把它们理解成“打电话”时必须知道的三件事：
+可以把它们看作“打电话”时必须知道的三件事：
 
 - **API Key**：相当于你的身份凭证
 - **模型名**：相当于你要找哪位专家
 - **Base URL**：相当于你拨打哪个号码
 
-没有 API Key，平台不知道你是谁；没有模型名，平台不知道你要调哪个模型；没有 Base URL，请求甚至不知道该发往哪里。  
-所以，本章后面的 HelloWorld 其实就是围绕这三件套展开。
+没有 API Key，平台不知道你是谁；没有模型名，平台不知道你要调哪个模型；没有 Base URL，请求甚至不知道该发往哪里。所以，本章后面的 HelloWorld 就是围绕这三件套展开。
 
 ### 2.2 常见平台一览
 
@@ -115,7 +106,7 @@ python 案例与源码-2-LangChain框架/01-helloworld/LangChainV1.0.py
 | **OpenRouter** | [平台](https://openrouter.ai/)                         | [API-Key](https://openrouter.ai/settings/keys)                      | [文档](https://openrouter.ai/docs/community/frameworks-and-integrations-overview) | [模型](https://openrouter.ai/models)                                         | 多模型统一聚合平台，适合做“一个入口接多家模型”     |
 | **硅基流动**   | [平台](https://www.siliconflow.cn/)                    | [API-Key](https://cloud.siliconflow.cn/me/account/ak)               | [文档](https://docs.siliconflow.cn/cn/userguide/capabilities/text-generation)     | [模型](https://cloud.siliconflow.cn/me/models)                               | 国内常见 AI API 平台，适合练手与接入开源模型       |
 | **百度千帆**   | [平台](https://console.bce.baidu.com/qianfan/overview) | [API-Key](https://console.bce.baidu.com/qianfan/ais/console/apiKey) | [文档](https://cloud.baidu.com/doc/qianfan-docs/s/Mm8r1mejk)                      | [模型](https://console.bce.baidu.com/qianfan/modelcenter/model/buildIn/list) | 百度系模型平台                                     |
-| **CloseAI**    | [平台](https://platform.closeai-asia.com/)             | [API-Key](https://platform.closeai-asia.com/developer/api)          | [文档](https://doc.closeai-asia.com/tutorial/api/openai.html)                     | [模型](https://platform.closeai-asia.com/pricing)                            | OpenAI / 国际模型兼容接入平台之一                  |
+| **CloseAI**    | [平台](https://platform.closeai-asia.com/)             | [API-Key](https://platform.closeai-asia.com/)                       | [文档](https://doc.closeai-asia.com/tutorial/api/openai.html)                     | [模型](https://doc.closeai-asia.com/)                                        | OpenAI / 国际模型兼容接入平台之一                  |
 
 ---
 
@@ -129,11 +120,7 @@ python 案例与源码-2-LangChain框架/01-helloworld/LangChainV1.0.py
 pip install -r requirements.txt
 ```
 
-这样做的好处是：
-
-- 与本仓库案例保持一致
-- 后续学到 Prompt、Parser、LCEL、Memory、RAG、Agent 时不用再频繁补装依赖
-- 避免“当前章节能跑、下一章突然缺包”的情况
+它能和本仓库案例保持一致，后续学到 Prompt、Parser、LCEL、Memory、RAG、Agent 时也不用再频繁补装依赖，还能避免“当前章节能跑、下一章突然缺包”的情况。
 
 如果网络较慢，可用国内镜像：
 
@@ -143,7 +130,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 ### 3.2 手动安装最小依赖
 
-如果你只是想先跑通本章 HelloWorld，也可以先安装最小依赖集合。  
+如果你只是想先跑通本章 HelloWorld，也可以安装最小依赖集合。
 以本章案例为核心，建议至少安装：
 
 ```bash
@@ -167,7 +154,7 @@ pip install langchain-core -i https://pypi.tuna.tsinghua.edu.cn/simple
 pip install langchain-deepseek -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
-> **说明**：本项目的 [requirements.txt](requirements.txt) 已包含 `langchain-deepseek`，所以如果你已经执行过 `pip install -r requirements.txt`，这里通常不需要再单独安装。
+> **说明**：本项目的 `requirements.txt` 已包含 `langchain-deepseek`，所以如果你已经执行过 `pip install -r requirements.txt`，这里通常不需要再单独安装。
 
 ### 3.3 验证安装
 
@@ -192,7 +179,7 @@ pip install langchain-deepseek -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 在 PyCharm 的 **Python 软件包** 面板里，可以直接确认 `langchain`、`langchain-core`、`langchain-openai` 等包是否存在、版本是什么。
 
-![PyCharm「Python 软件包」面板：查看已安装的 langchain、langchain-core、langchain-openai 等包及版本，用于核对是否装对虚拟环境](images/10/10-3-4-1.png)
+![PyCharm「Python 软件包」面板：查看已安装的 langchain、langchain-core、langchain-openai 等包及版本，用于核对是否装对虚拟环境](images/10/10-3-3-1.png)
 
 ---
 
@@ -213,8 +200,6 @@ pip install langchain-deepseek -i https://pypi.tuna.tsinghua.edu.cn/simple
 在模型广场或模型详情页里确认你真正要调用的模型标识，例如 `qwen-plus`、`qwen3-max` 等。
 
 ![百炼模型广场：浏览可选模型及在列表中展示的模型标识](images/10/10-4-1-2.jpeg)
-
-![模型详情与调用名](images/10/10-4-2-3.jpeg)
 
 ![模型详情页：查看实际调用时使用的模型名（与界面展示名称可能略有差异，以详情/API 文档为准）](images/10/10-4-1-3.jpeg)
 
@@ -240,7 +225,7 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 | **模型名**   | 如 `qwen-plus`、`qwen3-max`                         |
 | **Base URL** | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 
-### 4.2 HelloWorld 的最小心智模型
+### 4.2 HelloWorld 的最小调用链路
 
 在写代码之前，先把最小链路想明白：
 
@@ -248,12 +233,12 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 准备三件套 → 初始化模型 → invoke("问题") → 读取 response.content
 ```
 
-这里有两个关键词一定要先认识：
+这里有两个关键词先认识：
 
 - `invoke()`：同步调用模型，返回一个消息对象
 - `.content`：取出消息对象里的正文文本
 
-你可以先把它理解成：
+换句话说：
 
 - `invoke()` = “把问题发出去”
 - `.content` = “把模型真正回答的文字取出来”
@@ -279,7 +264,7 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 - 它明确对比了 **硬编码 Key → 环境变量 → `.env`** 三种配置方式
 - 它让你看到 `invoke()` 返回的是一个对象，而不只是字符串
 
-其中最重要的工程习惯是：**不要把 API Key 写死在代码里**。
+这里要养成一个习惯：**不要把 API Key 写死在代码里**。
 
 #### 4.3.2 方式二：LangChain 1.x 推荐写法
 
@@ -289,9 +274,17 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 
 这个案例是当前更推荐你重点掌握的写法。它最大的意义在于：通过 **`init_chat_model` 统一入口**，你不再需要为每个模型厂商记一套不同的初始化方式，而是先记住同一套调用骨架，再通过参数切换不同模型和 provider。
 
-### 4.4 0.3 与 1.x 写法到底差在哪
+在 1.x 主线里，先记住这个最小关系：
 
-这个问题必须讲透，否则你后面看旧代码会很乱。
+| 写法                                    | 适合场景                          | 你该怎么学     |
+| --------------------------------------- | --------------------------------- | -------------- |
+| `init_chat_model(...)`                  | 新项目、多模型切换、课程主线      | 优先掌握       |
+| `ChatOpenAI(...)` / `ChatDeepSeek(...)` | 旧项目、特定 provider 能力        | 能读懂，会迁移 |
+| 厂商原生 SDK                            | 只调一次接口，不接 LangChain 链路 | 知道边界即可   |
+
+### 4.4 0.3 与 1.x 写法差异
+
+这个问题要先讲清，否则你后面看旧代码会很乱。
 
 **0.3 / 经典写法的思路**是：
 
@@ -315,13 +308,13 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 
 这里补充一个真实项目建议：
 
-> 如果你现在是从零开始做新项目，优先学 **1.x 写法**；如果你是在维护现有项目，能读懂 **0.3 / 经典写法** 同样非常重要。
+> 如果你现在是从零开始做新项目，优先学 **1.x 写法**；如果你是在维护现有项目，也要能读懂 **0.3 / 经典写法**。
 
 ---
 
 ## 5、案例：多模型共存（通义 + DeepSeek）
 
-### 5.1 为什么真实项目经常不是“只接一个模型”
+### 5.1 多模型共存场景
 
 现实项目里，多模型共存反而是常态。原因很简单：
 
@@ -339,12 +332,6 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 
 ### 5.2 调用三件套
 
-文档：
-
-- **DeepSeek 使用说明**：https://platform.deepseek.com/usage
-- **DeepSeek API 文档**：https://api-docs.deepseek.com/zh-cn/
-- **LangChain DeepSeek Provider 文档**：https://docs.langchain.com/oss/python/integrations/providers/deepseek
-
 #### 5.2.1 获得 API Key
 
 在 DeepSeek 控制台创建并复制 Key。
@@ -353,12 +340,14 @@ https://dashscope.aliyuncs.com/compatible-mode/v1
 
 #### 5.2.2 获得模型名
 
-当前课程里最常见的两个模型名是：
+当前 DeepSeek API 官方主推的模型名包括：
 
-- `deepseek-chat`：普通对话 / 非思考模式
-- `deepseek-reasoner`：思考 / 推理模式
+- `deepseek-v4-flash`：适合作为默认示例模型，兼顾速度与成本。
+- `deepseek-v4-pro`：适合更复杂的推理、代码和高质量生成场景。
 
-![DeepSeek 文档或控制台：模型列表与调用名示意（如 deepseek-chat、deepseek-reasoner）](images/10/10-5-2-2.jpeg)
+> 说明：DeepSeek 官方文档已将 `deepseek-chat` 和 `deepseek-reasoner` 标注为兼容别名，它们会在 2026-07-24 弃用。新写代码时，优先以官方当前模型列表里的 `deepseek-v4-flash`、`deepseek-v4-pro` 等模型名为准。
+
+![DeepSeek 文档或控制台：模型列表与调用名示意（如 deepseek-v4-flash、deepseek-v4-pro）](images/10/10-5-2-2.jpeg)
 
 #### 5.2.3 获得 Base URL
 
@@ -369,11 +358,6 @@ https://api.deepseek.com
 ```
 
 具体仍应以 DeepSeek 官方文档为准。
-
-**补充说明：**
-
-- `deepseek-chat` 更适合普通聊天、一般生成任务
-- `deepseek-reasoner` 更适合需要显式推理能力的场景
 
 ![DeepSeek：普通对话模式与推理（reasoner）模式的适用场景说明示意](images/10/10-5-2-3.jpeg)
 
@@ -400,7 +384,7 @@ https://api.deepseek.com
 
 ## 6、实战：企业级封装与流式输出
 
-### 6.1 为什么 HelloWorld 跑通后还不够
+### 6.1 从 HelloWorld 到项目写法
 
 如果你只是做一个临时脚本，HelloWorld 那种“写几行代码直接调模型”的方式已经够用了。  
 但只要你想把它放进真实项目，就会马上遇到这些问题：
@@ -413,7 +397,7 @@ https://api.deepseek.com
 
 这就是为什么本章最后一节要引入“**企业级封装**”和“**流式输出**”。
 
-### 6.2 `invoke()` 与 `stream()` 的区别
+### 6.2 invoke() 与 stream() 的区别
 
 这是初学者最先会用到的两种调用方式。
 
@@ -461,6 +445,24 @@ for chunk in model.stream("请介绍一下 LangGraph"):
 如果说前面的案例是在教你“怎么调通”，这个案例就在教你“怎么写得像一个真正的项目”。
 
 ---
+
+**章节思考题：**
+
+1. 第一次 LangChain 调用失败时，你会按什么顺序排查？
+
+   **参考思路：** 先查依赖是否安装，再查环境变量、Base URL、模型名、网络和额度，最后看代码对象和调用方式。不要一上来怀疑 LangChain；很多 HelloWorld 问题其实是配置没通。
+
+2. 为什么本章要同时关注 `invoke()` 和 `stream()`？
+
+   **参考思路：** `invoke()` 适合先验证完整结果，`stream()` 更接近真实产品体验，能边生成边展示。一个解决“能不能通”，一个解决“用户等待时怎么展示过程”。
+
+3. 多模型共存时，哪些配置最容易写乱？
+
+   **参考思路：** 模型名、Base URL、API Key、provider 包和默认参数最容易混。工程上应把不同模型的配置集中管理，避免在业务代码里到处散落。
+
+4. 教学 Demo 和真实项目代码最大的差别是什么？
+
+   **参考思路：** Demo 只要跑通，真实项目还要处理配置校验、日志、异常、超时、重试、流式输出和敏感信息隐藏。本章后面的工程化写法就是从“能跑”走向“能维护”。
 
 **本章小结：**
 

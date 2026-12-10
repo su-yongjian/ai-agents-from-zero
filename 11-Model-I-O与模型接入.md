@@ -8,9 +8,9 @@
 - 理解 LangChain 的 **Model I/O** 模块：输入提示（Prompt）、调用模型（Model）、输出解析（Parser）三件套。
 - 掌握 LangChain 里最常见的**模型分类**、**标准化参数**、**返回值结构**，尤其是 Chat Model 与 `AIMessage`。
 
-**前置知识建议：** 已学习 [第 9 章 LangChain 概述与架构](9-LangChain概述与架构.md)、[第 10 章 LangChain 快速上手与 HelloWorld](10-LangChain快速上手与HelloWorld.md)，至少已经跑通过一次 `invoke()` 调用，并对 `.env`、API Key、模型名、Base URL 这几项基础概念不陌生。
+**学习建议：** 第 10 章解决“能不能调通”，这一章解决“怎么把调用写得可换、可管、可复用”。读的时候按输入、参数、返回值、接入方式这条线走，并留意哪些代码和具体模型供应商绑定，哪些可以保持通用。后面看 [第 13 章](13-提示词与消息模板.md) 和 [第 14 章](14-输出解析器.md) 时，再把它们接回 Model I/O 这条主链。
 
-**学习建议：** 如果说 [第 10 章](10-LangChain快速上手与HelloWorld.md) 解决的是“先把模型调通”，那么本章开始解决的是“**把模型调用这件事系统化**”。建议按 **Model I/O 定义 → 模型分类 → 参数与返回值 → 模型接入方式** 的顺序学习，并和 [第 13 章 提示词与消息模板](13-提示词与消息模板.md)、[第 14 章 输出解析器](14-输出解析器.md) 连起来看。
+**官方文档与资源**：详见 [工具导航与参考资料索引 - 模型接入与本地运行](工具导航与参考资料索引.md#模型接入与本地运行)。
 
 ---
 
@@ -18,13 +18,13 @@
 
 ### 1.1 定义
 
-**Model I/O** 是 LangChain 中专门负责“**如何和模型打交道**”的模块。你可以把它理解成：**模型输入怎么组织、模型怎么调用、模型输出怎么处理**，这三件事加在一起，就是 Model I/O。
+**Model I/O** 是 LangChain 中专门负责“**如何和模型打交道**”的模块。它关心的就是：**模型输入怎么组织、模型怎么调用、模型输出怎么处理**，这三件事加在一起，就是 Model I/O。
 
-如果用一句话定义：
+一句话定义：
 
 > **Model I/O = Format（输入格式化）→ Predict（模型调用）→ Parse（输出解析）**
 
-这三个词，是后续 LangChain 学习里最值得反复记住的一条主线。
+这三个词，会贯穿后续 LangChain 学习。
 
 - **Format（输入格式化）**：把原始业务输入整理成模型更容易理解的形式，例如 Prompt 模板、多角色消息、变量填充等。
 - **Predict（模型调用）**：通过 LangChain 的统一接口调用不同模型提供商，例如 OpenAI、DeepSeek、阿里百炼、Ollama 等。
@@ -32,20 +32,15 @@
 
 ![Model I/O 三步流程：Format（模板与变量）→ Predict（LLM / Chat Model）→ Parse（输出解析为 JSON 等结构化数据）](images/11/11-1-1-1.png)
 
-你可以把这张图看成后续几章的总地图：
+可以把这张图看作后续几章的总地图：
 
 - **Format** 主要会在 [第 13 章 提示词与消息模板](13-提示词与消息模板.md) 详细展开
 - **Predict** 是本章的重点
 - **Parse** 主要会在 [第 14 章 输出解析器](14-输出解析器.md) 详细展开
 
-**官方文档与资源：**
-
-- **Model I/O 总览**：https://docs.langchain.com/oss/python/langchain/models （英文）；https://docs.langchain.org.cn/oss/python/langchain/models （中文）
-- **聊天模型集成**：https://docs.langchain.com/oss/python/integrations/chat （英文）；https://docs.langchain.org.cn/oss/python/integrations/chat （中文）
-
 ### 1.2 为什么需要 Model I/O
 
-很多初学者在学完 HelloWorld 后，会觉得：“我已经会 `invoke()` 了，为什么还要单独学这一章？”
+很多人在学完 HelloWorld 后，会觉得：“我已经会 `invoke()` 了，为什么还要单独学这一章？”
 
 原因很简单：**会调一次模型，不等于真的理解了模型接入。**在真实项目里，你迟早会遇到这些问题：
 
@@ -65,7 +60,7 @@
 - **Predict**：像把订单交给餐厅处理。你可以换不同餐厅（不同模型），但你希望下单方式尽量统一。
 - **Parse**：像外卖到了之后先分装、贴标签。原始回答可能很长，但系统往往需要结构化的数据才能继续处理。
 
-这个比喻虽然简单，但非常适合初学阶段建立直觉。因为 LangChain 做的，本质上就是让“下单方式尽量统一”“换餐厅尽量少改代码”“拿到结果后更方便继续处理”。
+这个比喻虽然简单，但适合初学阶段建立直觉。LangChain 做的事情，就是让“下单方式尽量统一”“换餐厅尽量少改代码”“拿到结果后更方便继续处理”。
 
 ---
 
@@ -79,21 +74,23 @@
 
 ### 2.1 先分清：模型本身、模型提供商、LangChain 模型对象
 
-这是初学者最容易混淆的地方。在工程里，这三者不是一回事：
+这是最容易混淆的地方。在工程里，这三者不是一回事：
 
 | 概念                   | 它是什么                 | 例子                                                                      |
 | ---------------------- | ------------------------ | ------------------------------------------------------------------------- |
-| **模型本身**           | 真正提供能力的模型       | `qwen-plus`、`deepseek-chat`、`glm-4`                                     |
+| **模型本身**           | 真正提供能力的模型       | `qwen-plus`、`deepseek-v4-flash`、`glm-4`                                 |
 | **模型提供商 / 平台**  | 提供 API 的厂商或平台    | 阿里百炼、DeepSeek、OpenAI、智谱                                          |
 | **LangChain 模型对象** | 你在代码里操作的封装对象 | `ChatOpenAI`、`ChatDeepSeek`、`ChatTongyi`、`init_chat_model(...)` 返回值 |
 
 举个最直观的例子：
 
-- `deepseek-chat` 是**模型名**
+- `deepseek-v4-flash` 是**模型名**
 - `DeepSeek` 是**提供商**
 - `ChatDeepSeek(...)` 或 `init_chat_model(...)` 返回的对象，是**你在代码里实际调用的模型对象**
 
 只有把这三层分清楚，后面你才不会把“换模型”“换平台”“换 LangChain 写法”混成一件事。
+
+![模型名、模型平台、LangChain 模型对象与 AIMessage 返回对象的分层关系](images/11/11-2-1-1.svg)
 
 ### 2.2 LangChain 常见模型分类
 
@@ -107,9 +104,7 @@ LangChain 不提供模型权重本身，它提供的是“**如何接这些模�
 | **Chat Model** | 字符串或消息列表 | `AIMessage` | 更贴近对话，支持多角色消息与更丰富元数据 | 智能助手、客服、多轮对话、Agent |
 | **Embeddings** | 文本或文本列表   | 向量        | 把文本转成语义向量，不负责生成文本       | RAG、检索、相似度计算、聚类     |
 
-从“本课程重点”出发，可以直接记住一句话：
-
-> **实际开发中最常用、也是本课程主线重点，是 Chat Model。**
+从“本课程重点”出发，直接记住一句话就够了：**实际开发中最常用、也是本课程主线重点，是 Chat Model。**
 
 因为后面的 Prompt、Message、Tools、Agent、Memory，本质上大多都建立在 Chat Model 的消息式交互之上。
 
@@ -165,9 +160,9 @@ Embedding 不是“会说话”的模型，但它依然属于 Model I/O 体系�
 
 下面是最常见、也最值得先掌握的一组参数：
 
-| 参数名           | 作用                | 初学者怎么理解                                                      |
+| 参数名           | 作用                | 可以怎么理解                                                        |
 | ---------------- | ------------------- | ------------------------------------------------------------------- |
-| `model`          | 模型名称或标识符    | 你要调哪个模型，例如 `qwen-plus`、`deepseek-chat`                   |
+| `model`          | 模型名称或标识符    | 你要调哪个模型，例如 `qwen-plus`、`deepseek-v4-flash`               |
 | `model_provider` | 提供商 / 协议来源   | 按哪种 provider 或协议创建底层客户端，例如 `"openai"`、`"deepseek"` |
 | `api_key`        | 接口鉴权凭证        | 没它通常就无法调用                                                  |
 | `base_url`       | 接口根地址          | 请求发到哪里，兼容接口时尤其常见                                    |
@@ -177,11 +172,9 @@ Embedding 不是“会说话”的模型，但它依然属于 Model I/O 体系�
 | `max_retries`    | 失败重试次数        | 临时异常时自动重试几次                                              |
 | `stop`           | 停止词              | 生成到某些位置时强制停止                                            |
 
-下面这张图很适合初学者建立直觉：
+下面这张图很适合入门建立直觉：
 
 ![模型常用参数示意：Temperature 控制随机性/发散度，Max Tokens 控制单次生成长度与费用上限](images/11/11-2-5-1.jpeg)
-
-你可以先这样记：
 
 - **`temperature`** 管“风格和发散度”
 - **`max_tokens`** 管“长度和成本”
@@ -190,7 +183,7 @@ Embedding 不是“会说话”的模型，但它依然属于 Model I/O 体系�
 
 ### 2.6 Token、max_tokens 与计费的关系
 
-大模型在内部把文本切成 **token** 再计算与生成，可以理解为比「字」更细或更粗的片段（取决于分词器）：输出往往是**逐个 token 依次生成**。厂商计费、上下文长度上限、接口返回的用量统计，通常也都以 **token 数**为单位。
+大模型在内部会把文本切成 **token** 再计算与生成。可以把它看作比「字」更细或更粗的片段（取决于分词器）：输出往往是**逐个 token 依次生成**。厂商计费、上下文长度上限、接口返回的用量统计，通常也都以 **token 数**为单位。
 
 经验性换算（仅供直觉参考，**以各平台分词器实测为准**）：
 
@@ -227,7 +220,7 @@ Embedding 不是“会说话”的模型，但它依然属于 Model I/O 体系�
 
 [ModelIO_Params.py](案例与源码-2-LangChain框架/02-models_io/ModelIO_Params.py ":include :type=code")
 
-这个案例非常适合做三件事：
+这个案例主要用来做三件事：
 
 1. 看 `temperature` 改变后，多次输出的差异
 2. 看 `model.invoke(...)` 返回对象的真实结构
@@ -257,7 +250,7 @@ print(type(response.content))  # str
 
 ### 2.10 AIMessage 上常见字段
 
-对初学者来说，下面几个字段最值得先掌握：
+在入门阶段，下面几个字段最值得先掌握：
 
 | 字段 / 属性         | 作用                           | 你通常怎么用                            |
 | ------------------- | ------------------------------ | --------------------------------------- |
@@ -267,7 +260,7 @@ print(type(response.content))  # str
 | `tool_calls`        | 工具调用信息                   | 做 Tools / Agent 时很关键               |
 | `additional_kwargs` | 厂商扩展字段                   | 按需使用                                |
 
-一个典型的 `AIMessage`，可以粗略理解成：
+一个典型的 `AIMessage`，可以先看成：
 
 ```text
 AIMessage(
@@ -279,7 +272,7 @@ AIMessage(
       'total_tokens': 123,
       ...
     },
-    'model_name': 'deepseek-chat',
+    'model_name': 'deepseek-v4-flash',
     'finish_reason': 'stop',
     ...
   },
@@ -301,7 +294,7 @@ AIMessage(
 
 > **提示**：不同 LangChain 版本与厂商集成下，字段是否齐全会有差异；若 `usage_metadata` 为空，可优先查看 `response_metadata` 中的 `token_usage` 等原始结构。
 
-### 2.11 Messages 为什么重要
+### 2.11 Messages 的作用
 
 本章先点到为止，后面会在 [第 13 章 提示词与消息模板](13-提示词与消息模板.md) 专门展开。你现在只需要先建立一个概念：
 
@@ -327,7 +320,7 @@ AIMessage(
 | **LangChain provider / 模型类** | `ChatOpenAI`、`ChatDeepSeek`、`ChatTongyi` | 已经决定使用某个 provider 包，希望结合 LangChain 生态 |
 | **LangChain 统一入口**          | `init_chat_model(...)`                     | 新项目推荐，适合统一风格、减少对具体类名的依赖        |
 
-你可以把它们理解成三种不同层次：
+可以把它们看作三种不同层次：
 
 - **OpenAI SDK**：更底层，最贴近原生 API
 - **具体模型类**：LangChain 生态中的 provider 封装
@@ -367,7 +360,7 @@ AIMessage(
 | **返回结果** | 更贴近 OpenAI 原生响应结构 | 更贴近 `AIMessage` 等 LangChain 结构 |
 | **适合场景** | 只想简单调 API             | 想继续接 Prompt、Parser、LCEL、Agent |
 
-可以这样理解：
+两者的差别可以概括为：
 
 - **`openai.OpenAI`** 更像“直接打 HTTP 的官方 SDK 版”
 - **`ChatOpenAI`** 更像“已经接进 LangChain 体系后的模型对象”
@@ -400,7 +393,7 @@ AIMessage(
 - 输入可以直接是消息列表
 - 返回是 LangChain 语义下的消息对象
 
-这类写法在旧教程和大量现有项目里非常常见，所以你一定要能读懂。
+这类写法在旧教程和大量现有项目里很常见，所以需要能读懂。
 
 #### 3.2.5 案例三：使用 init_chat_model
 
@@ -410,11 +403,7 @@ AIMessage(
 
 这就是当前更推荐你掌握的 1.x 统一入口写法。
 
-它的价值在于：
-
-- 同一套骨架更容易切换 provider
-- 更利于项目统一风格
-- 不用为每一家 provider 死记不同类名
+它的价值在于：同一套骨架更容易切换 provider；更利于项目统一风格；不用为每一家 provider 死记不同类名。
 
 但也要注意一个现实问题：
 
@@ -434,7 +423,7 @@ AIMessage(
 - **已经在 LangChain 体系里、维护旧项目较多**：`ChatOpenAI`
 - **新项目、想统一模型接入风格**：`init_chat_model`
 
-本课程主线会更偏向 **`init_chat_model`**，但不会忽略 `ChatOpenAI`，因为后者在真实项目和旧资料里仍然非常常见。
+本课程主线会更偏向 `init_chat_model`，但不会忽略 `ChatOpenAI`，因为后者在真实项目和旧资料里仍然非常常见。
 
 ### 3.3 接入 DeepSeek
 
@@ -478,7 +467,7 @@ import os
 from langchain.chat_models import init_chat_model
 
 model = init_chat_model(
-    model="deepseek-chat",
+    model="deepseek-v4-flash",
     model_provider="openai",
     api_key=os.getenv("deepseek-api"),
     base_url="https://api.deepseek.com",
@@ -494,7 +483,7 @@ import os
 from langchain.chat_models import init_chat_model
 
 model = init_chat_model(
-    model="deepseek-chat",
+    model="deepseek-v4-flash",
     model_provider="deepseek",
     api_key=os.getenv("deepseek-api"),
 )
@@ -523,7 +512,7 @@ model = init_chat_model(
 - `base_url` 用百炼兼容接口地址
 - `model` 写 `qwen-plus` 等模型名
 
-这也是你在 [第 10 章 HelloWorld](10-LangChain快速上手与HelloWorld.md) 里已经接触过的主线写法。
+这也是你在 [第 10 章 HelloWorld](10-LangChain快速上手与HelloWorld.md) 里已经接触过的主要写法。
 
 对应本章的案例是：
 
@@ -593,7 +582,83 @@ print(model.invoke("你是谁？").content)
 - 想统一风格、少记类名：兼容接口路线更简单
 - 想贴近厂商原生能力：原生 provider 路线通常表达更完整
 
+### 3.7 模型对象拿到后，还要关注什么
+
+模型初始化只是第一步。进入 LangChain 1.x 主线后，一个 Chat Model 通常还会继续承担下面这些能力：
+
+| 能力       | 常见写法                               | 后续章节           |
+| ---------- | -------------------------------------- | ------------------ |
+| 普通调用   | `model.invoke(messages)`               | 本章、第 13 章     |
+| 流式输出   | `model.stream(messages)`               | 第 10 章、第 21 章 |
+| 结构化输出 | `model.with_structured_output(schema)` | 第 14 章           |
+| 绑定工具   | `model.bind_tools(tools)`              | 第 17 章           |
+| 进入链路   | `prompt → model → parser`              | 第 15 章           |
+
+所以本章不要只把模型对象看成“请求客户端”。在后面的 Prompt、Parser、LCEL、Tools、Agent 里，它会一直作为核心组件出现。
+
+### 3.8 调用配置与运行时信息
+
+除了初始化时传入的 `model`、`temperature`、`max_tokens` 这些模型参数，LangChain 每次调用还可以传入 `config`。它不是给大模型看的业务内容，而是给 LangChain 运行时看的信息。
+
+常见用途如下：
+
+| 配置项         | 作用             | 常见场景                               |
+| -------------- | ---------------- | -------------------------------------- |
+| `tags`         | 给本次调用打标签 | 区分 `rag`、`agent`、`demo` 等不同链路 |
+| `metadata`     | 记录额外上下文   | 记录用户、业务、实验版本等信息         |
+| `callbacks`    | 挂接回调处理器   | 调试、日志、观察调用过程               |
+| `configurable` | 运行时切换配置   | 在同一段代码里切换模型或参数           |
+
+![LangChain 调用时业务输入与 config 的分工：业务输入给模型理解，config 给运行时管理、观测和切换使用](images/11/11-3-8-1.svg)
+
+一个最小例子：
+
+```python
+response = model.invoke(
+    "用一句话解释 LangChain 的作用",
+    config={
+        "tags": ["model-io", "demo"],
+        "metadata": {"course": "ai-agents-from-zero"},
+    },
+)
+```
+
+如果后面接入 LangSmith，这些 `tags` 和 `metadata` 会很有用，因为你可以在追踪记录里快速筛选某一类调用。
+
+还有一种更进阶的用法是运行时切换模型。例如先创建一个可配置的模型对象，再在调用时指定具体模型：
+
+```python
+from langchain.chat_models import init_chat_model
+
+configurable_model = init_chat_model(temperature=0)
+
+response = configurable_model.invoke(
+    "你好，请简单介绍一下你自己",
+    config={"configurable": {"model": "gpt-4o-mini"}},
+)
+```
+
+这类写法适合做多模型对比、灰度切换或根据不同任务选择不同模型。刚开始不用急着做复杂封装，先抓住这条规则：**模型初始化决定默认行为，`config` 更偏运行时管理和观测。**
+
 ---
+
+**章节思考题：**
+
+1. `Format -> Predict -> Parse` 这条线里，哪一步最容易被初学者忽略？后果是什么？
+
+   **参考思路：** 很多人只盯着 Predict，也就是模型调用本身，忽略输入格式和输出解析。结果就是前面喂得乱、后面接不住，系统看似调通了，实际很难接业务。
+
+2. “模型能力”“服务提供商”“LangChain 模型对象”混在一起，会导致什么设计问题？
+
+   **参考思路：** 会把能力、访问方式和代码封装混淆。例如模型强不强是一件事，供应商 API 怎么鉴权是另一件事，LangChain 对象怎么调用又是第三件事。分开后才方便换模型、换供应商或换封装。
+
+3. 为什么聊天模型返回 `AIMessage` 比返回字符串更适合工程链路？
+
+   **参考思路：** 因为真实返回里不仅有文本，还可能有角色、工具调用、metadata、token 用量和停止原因。保留结构化消息，后续工具调用、日志和解析会更稳。
+
+4. 接入一个新模型平台时，你会优先试统一入口还是 provider 原生类？
+
+   **参考思路：** 如果只是标准聊天调用，统一入口更省心；如果要用供应商特有参数、特殊能力或已有项目已经绑定 provider 类，原生封装更合适。判断标准是需求，不是哪个写法看起来更新。
 
 **本章小结：**
 
